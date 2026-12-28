@@ -1,0 +1,59 @@
+name: Android APK
+
+# Builds the example app in packages/tilawa-android as an installable debug APK.
+# The app downloads the model and the Quran reference on first launch, so the APK itself stays small.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Android library ships @tilawa/core's embedded engine bundle, so build that first.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/tilawa-core/package-lock.json
+
+      - name: Build the engine bundle
+        working-directory: packages/tilawa-core
+        run: |
+          npm ci
+          npm run build
+          test -f dist/embedded/tilawa-embedded.js
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The runner's Android SDK is enough: Gradle downloads the NDK and CMake the build asks for.
+      - name: Build the debug APK
+        working-directory: packages/tilawa-android
+        run: ./gradlew :example:assembleDebug --stacktrace
+
+      - name: Show the APK
+        working-directory: packages/tilawa-android
+        run: ls -l example/build/outputs/apk/debug/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tilawa-example-debug-apk
+          path: packages/tilawa-android/example/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 90
